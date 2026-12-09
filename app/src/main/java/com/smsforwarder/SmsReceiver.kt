@@ -1,3 +1,4 @@
+
 package com.smsforwarder
 
 import android.Manifest
@@ -7,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Telephony
 import android.telephony.SmsManager
+import java.security.MessageDigest
 
 class SmsReceiver : BroadcastReceiver() {
 
@@ -42,8 +44,7 @@ class SmsReceiver : BroadcastReceiver() {
             ?.let(::normalizeNumber)
             ?: return
 
-        // This is an exact digit-for-digit comparison. Enter both numbers
-        // in equivalent international/local format in the app settings.
+        // Exact sender comparison
         if (actualSender != configuredSender) return
 
         val messageBody = receivedMessages.joinToString(separator = "") {
@@ -51,6 +52,20 @@ class SmsReceiver : BroadcastReceiver() {
         }
 
         if (messageBody.isBlank()) return
+
+        // Create a unique fingerprint for this received SMS
+        val messageTimestamp = receivedMessages.joinToString("-") {
+            it.timestampMillis.toString()
+        }
+
+        val fingerprint = createFingerprint(
+            actualSender,
+            messageTimestamp,
+            messageBody
+        )
+
+        // Stop if this SMS has already been forwarded
+        if (!registerMessage(preferences, fingerprint)) return
 
         try {
             val smsManager = context.getSystemService(SmsManager::class.java)
@@ -79,6 +94,22 @@ class SmsReceiver : BroadcastReceiver() {
                 .apply()
 
         } catch (exception: Exception) {
+
+            // Allow retry if sending failed
+            synchronized(lock) {
+                val stored = preferences.getString(KEY_FORWARDED, "")
+                    .orEmpty()
+                    .split(",")
+                    .filter { it.isNotBlank() }
+                    .toMutableList()
+
+                stored.remove(fingerprint)
+
+                preferences.edit()
+                    .putString(KEY_FORWARDED, stored.joinToString(","))
+                    .commit()
+            }
+
             preferences.edit()
                 .putString(
                     MainActivity.KEY_LAST_ERROR,
@@ -88,6 +119,50 @@ class SmsReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun registerMessage(
+        preferences: android.content.SharedPreferences,
+        fingerprint: String
+    ): Boolean {
+        synchronized(lock) {
+            val stored = preferences.getString(KEY_FORWARDED, "")
+                .orEmpty()
+                .split(",")
+                .filter { it.isNotBlank() }
+                .toMutableList()
+
+            if (fingerprint in stored) return false
+
+            stored.add(fingerprint)
+
+            // Keep only the latest 200 message fingerprints
+            val updated = stored.takeLast(200)
+
+            return preferences.edit()
+                .putString(KEY_FORWARDED, updated.joinToString(","))
+                .commit()
+        }
+    }
+
+    private fun createFingerprint(
+        sender: String,
+        timestamp: String,
+        body: String
+    ): String {
+        val data = "$sender|$timestamp|$body"
+
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(data.toByteArray(Charsets.UTF_8))
+
+        return hash.joinToString("") {
+            "%02x".format(it)
+        }
+    }
+
     private fun normalizeNumber(number: String): String =
         number.filter(Char::isDigit)
+
+    companion object {
+        private const val KEY_FORWARDED = "forwarded_sms_fingerprints"
+        private val lock = Any()
+    }
 }
