@@ -1,4 +1,3 @@
-
 package com.smsforwarder
 
 import android.Manifest
@@ -34,7 +33,17 @@ class SmsReceiver : BroadcastReceiver() {
             .orEmpty()
             .trim()
 
+        val subscriptionId = preferences.getInt(
+            MainActivity.KEY_SIM_SUBSCRIPTION_ID,
+            MainActivity.INVALID_SUBSCRIPTION_ID
+        )
+
         if (configuredSender.isBlank() || destination.isBlank()) return
+
+        if (subscriptionId < 0) {
+            saveError(preferences, "No valid SIM is selected.")
+            return
+        }
 
         val receivedMessages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (receivedMessages.isNullOrEmpty()) return
@@ -68,7 +77,9 @@ class SmsReceiver : BroadcastReceiver() {
         if (!registerMessage(preferences, fingerprint)) return
 
         try {
-            val smsManager = context.getSystemService(SmsManager::class.java)
+            // Always use the subscription explicitly selected by the user.
+            // Never fall back to the device's default SIM.
+            val smsManager = SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
             val parts = smsManager.divideMessage(messageBody)
 
             if (parts.size <= 1) {
@@ -110,13 +121,20 @@ class SmsReceiver : BroadcastReceiver() {
                     .commit()
             }
 
-            preferences.edit()
-                .putString(
-                    MainActivity.KEY_LAST_ERROR,
-                    exception.message ?: exception.javaClass.simpleName
-                )
-                .apply()
+            saveError(
+                preferences,
+                exception.message ?: exception.javaClass.simpleName
+            )
         }
+    }
+
+    private fun saveError(
+        preferences: android.content.SharedPreferences,
+        message: String
+    ) {
+        preferences.edit()
+            .putString(MainActivity.KEY_LAST_ERROR, message)
+            .apply()
     }
 
     private fun registerMessage(

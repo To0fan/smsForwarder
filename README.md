@@ -5,8 +5,9 @@ A minimal native Android application written in Kotlin. It forwards incoming SMS
 ## Features
 
 - Configure one sender number and one destination number.
+- Choose SIM 1 or SIM 2 for outgoing forwarded SMS.
 - Enable or disable automatic forwarding.
-- Runtime permission requests for `RECEIVE_SMS` and `SEND_SMS`.
+- Runtime permission requests for `RECEIVE_SMS`, `SEND_SMS`, and `READ_PHONE_STATE`.
 - Handles multipart SMS messages.
 - Stores settings locally on the device.
 - GitHub Actions workflow builds a debug APK.
@@ -55,7 +56,7 @@ The APK is a debug build intended for testing and direct installation. It is not
 - The app does not upload SMS content to a server. Settings are stored locally.
 - Android may restrict SMS sending depending on device, carrier, SIM state, and system policy.
 - A force-stopped app will not receive broadcasts until it is launched again.
-- Dual-SIM devices may use the system's default SMS subscription. This version does not provide a SIM selector.
+- Select the outgoing SIM in the app settings. The app stores the selected subscription ID and explicitly sends through that subscription; it does not fall back to the default SIM if the selected SIM is unavailable.
 - Exact sender-number comparison means `0912...` and `+98912...` will not match unless the incoming and configured formats are equivalent after removing punctuation.
 - This project is intended for sideloading/testing. Google Play has additional restrictions for SMS permissions and distribution.
 
@@ -63,6 +64,7 @@ The APK is a debug build intended for testing and direct installation. It is not
 
 - `RECEIVE_SMS`: receive the system SMS broadcast.
 - `SEND_SMS`: send the matching message to the configured destination.
+- `READ_PHONE_STATE`: read the active SIM subscriptions so the user can select the outgoing SIM.
 
 ## Package details
 
