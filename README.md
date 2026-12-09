@@ -1,4 +1,4 @@
-# SMS Forwarder
+# SMS Forwarder ToOfan
 
 A minimal native Android application written in Kotlin. It forwards incoming SMS messages only when the sender number exactly matches the sender configured by the device owner.
 
