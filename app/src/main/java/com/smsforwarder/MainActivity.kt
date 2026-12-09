@@ -120,13 +120,13 @@ class MainActivity : Activity() {
     }
 
     private fun createPhoneInput(hintText: String): EditText {
-        return EditText(this).apply {
-            hint = hintText
-            inputType = InputType.TYPE_CLASS_PHONE
-            textSize = 16f
-            singleLine = true
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
+    return EditText(this).apply {
+        hint = hintText
+        inputType = InputType.TYPE_CLASS_PHONE
+        textSize = 16f
+        setSingleLine(true)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+    }
     }
 
     private fun addLabel(parent: LinearLayout, label: String) {
