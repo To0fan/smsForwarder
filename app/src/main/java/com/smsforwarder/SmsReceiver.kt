@@ -175,10 +175,23 @@ class SmsReceiver : BroadcastReceiver() {
             "%02x".format(it)
         }
     }
+    
+private fun normalizeNumber(number: String): String {
+    val digits = number.filter(Char::isDigit)
 
-    private fun normalizeNumber(number: String): String =
-        number.filter(Char::isDigit)
+    return when {
+        digits.startsWith("0098") ->
+            digits.removePrefix("0098")
 
+        digits.startsWith("98") ->
+            digits.removePrefix("98")
+
+        digits.startsWith("0") ->
+            digits.removePrefix("0")
+
+        else -> digits
+    }
+}
     companion object {
         private const val KEY_FORWARDED = "forwarded_sms_fingerprints"
         private val lock = Any()
