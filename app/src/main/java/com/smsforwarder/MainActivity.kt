@@ -149,8 +149,8 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(TEXT_PRIMARY)
             buttonTintList = ColorStateList.valueOf(PRIMARY)
-            thumbTintList = ColorStateList.valueOf(PRIMARY)
-            trackTintList = ColorStateList.valueOf(0x667A91B8)
+            thumbTintList = switchThumbColors()
+            trackTintList = switchTrackColors()
             setPadding(0, dp(4), 0, dp(4))
         }
         detailsCard.addView(extraTextSwitch, marginParams(top = 2, bottom = 8))
@@ -180,8 +180,8 @@ class MainActivity : Activity() {
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(TEXT_PRIMARY)
-            thumbTintList = ColorStateList.valueOf(PRIMARY)
-            trackTintList = ColorStateList.valueOf(0x667A91B8)
+            thumbTintList = switchThumbColors()
+            trackTintList = switchTrackColors()
             setPadding(0, dp(5), 0, dp(5))
         }
         deliveryCard.addView(forwardingSwitch, marginParams(top = 2, bottom = 10))
@@ -554,6 +554,22 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun switchThumbColors(): ColorStateList = ColorStateList(
+        arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf()
+        ),
+        intArrayOf(PRIMARY, SWITCH_OFF)
+    )
+
+    private fun switchTrackColors(): ColorStateList = ColorStateList(
+        arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf()
+        ),
+        intArrayOf(0x667A91B8, 0x669E9E9E)
+    )
+
     private fun t(key: String): String = AppStrings.get(this, key)
 
     private fun dp(value: Int): Int =
@@ -569,6 +585,7 @@ class MainActivity : Activity() {
         private val TEXT_PRIMARY = 0xFF1D2939.toInt()
         private val TEXT_SECONDARY = 0xFF46566D.toInt()
         private val TEXT_MUTED = 0xFF7C899B.toInt()
+        private val SWITCH_OFF = 0xFF9E9E9E.toInt()
         private val SUCCESS = 0xFF16845B.toInt()
         const val PREFERENCES_NAME = "forward_settings"
         const val KEY_SENDER = "source"
