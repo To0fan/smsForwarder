@@ -1,3 +1,4 @@
+
 name: Android APK Build
 
 on:
@@ -45,7 +46,27 @@ jobs:
           set -e
 
           mkdir -p release
-          echo "$KEYSTORE_BASE64" | base64 --decode > toofan-release.jks
+
+          if [ -z "$KEYSTORE_BASE64" ] || \
+             [ -z "$KEYSTORE_PASSWORD" ] || \
+             [ -z "$KEY_ALIAS" ] || \
+             [ -z "$KEY_PASSWORD" ]; then
+            echo "Keystore secrets are missing"
+            exit 1
+          fi
+
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > toofan-release.jks
+
+          if [ ! -s toofan-release.jks ]; then
+            echo "Keystore file is empty"
+            exit 1
+          fi
+
+          keytool -list \
+            -keystore toofan-release.jks \
+            -storetype JKS \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" > /dev/null
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
             -type f -name apksigner | sort -V | tail -n 1)
@@ -57,6 +78,7 @@ jobs:
 
           "$APKSIGNER" sign \
             --ks toofan-release.jks \
+            --ks-type JKS \
             --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD \
             --key-pass env:KEY_PASSWORD \
