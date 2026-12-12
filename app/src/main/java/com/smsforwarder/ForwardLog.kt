@@ -208,7 +208,7 @@ object ForwardLog {
         }
 
         val notification = builder
-            .setSmallIcon(android.R.drawable.stat_notify_sms)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(detail))
