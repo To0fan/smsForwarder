@@ -14,7 +14,7 @@ object AppStrings {
     }
 
     private val persian = mapOf(
-        "app_title" to "فوروارد پیامک",
+        "app_title" to "انتقال خودکار پیامک",
         "description" to "ارسال خودکار پیامک‌های فرستنده مشخص به شماره مقصد",
         "sender_label" to "شماره یا نام فرستنده",
         "sender_hint" to "مثلاً 0912... یا BANK",
