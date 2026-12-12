@@ -1,4 +1,3 @@
-
 name: Android APK Build
 
 on:
@@ -46,7 +45,6 @@ jobs:
           set -e
 
           mkdir -p release
-
           echo "$KEYSTORE_BASE64" | base64 --decode > toofan-release.jks
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
@@ -62,31 +60,31 @@ jobs:
             --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD \
             --key-pass env:KEY_PASSWORD \
-            --out "release/SMS Forwarder ToOfan 1.0.1.apk" \
+            --out "release/SMS Forwarder ToOfan 2.0.0.apk" \
             app/build/outputs/apk/release/app-release-unsigned.apk
 
           "$APKSIGNER" verify \
-            "release/SMS Forwarder ToOfan 1.0.1.apk"
+            "release/SMS Forwarder ToOfan 2.0.0.apk"
 
           rm -f toofan-release.jks
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SMS Forwarder ToOfan 1.0.1
-          path: release/SMS Forwarder ToOfan 1.0.1.apk
+          name: SMS Forwarder ToOfan 2.0.0
+          path: release/SMS Forwarder ToOfan 2.0.0.apk
           if-no-files-found: error
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: SMS Forwarder ToOfan 1.0.1
+          tag_name: v2.0.0
+          name: SMS Forwarder ToOfan 2.0.0
           body: |
             SMS Forwarder ToOfan
 
-            Version: 1.0.1
+            Version: 2.0.0
             Build: ${{ github.run_number }}
-          files: release/SMS Forwarder ToOfan 1.0.1.apk
+          files: release/SMS Forwarder ToOfan 2.0.0.apk
           overwrite_files: true
           make_latest: true

@@ -1,6 +1,7 @@
 package com.smsforwarder
 
 import android.Manifest
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -26,7 +27,7 @@ class SmsReceiver : BroadcastReceiver() {
         ) return
 
         val configuredSender = preferences.getString(MainActivity.KEY_SENDER, "")
-            ?.let(::normalizeNumber)
+            ?.let(SmsAddress::normalize)
             .orEmpty()
 
         val destination = preferences.getString(MainActivity.KEY_DESTINATION, "")
@@ -48,21 +49,16 @@ class SmsReceiver : BroadcastReceiver() {
         val receivedMessages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (receivedMessages.isNullOrEmpty()) return
 
-        val actualSender = receivedMessages.firstOrNull()
-            ?.originatingAddress
-            ?.let(::normalizeNumber)
-            ?: return
+        val rawSender = receivedMessages.firstOrNull()?.originatingAddress ?: return
+        val actualSender = SmsAddress.normalize(rawSender)
 
-        // Exact sender comparison
         if (actualSender != configuredSender) return
 
-        val messageBody = receivedMessages.joinToString(separator = "") {
+        val originalBody = receivedMessages.joinToString(separator = "") {
             it.messageBody.orEmpty()
         }
+        if (originalBody.isBlank()) return
 
-        if (messageBody.isBlank()) return
-
-        // Create a unique fingerprint for this received SMS
         val messageTimestamp = receivedMessages.joinToString("-") {
             it.timestampMillis.toString()
         }
@@ -70,32 +66,60 @@ class SmsReceiver : BroadcastReceiver() {
         val fingerprint = createFingerprint(
             actualSender,
             messageTimestamp,
-            messageBody
+            originalBody
         )
 
-        // Stop if this SMS has already been forwarded
+        // Prevent Android from forwarding the same received SMS more than once.
         if (!registerMessage(preferences, fingerprint)) return
 
+        val extraText = preferences.getString(MainActivity.KEY_EXTRA_TEXT, "")
+            .orEmpty()
+            .trim()
+        val addExtraText = preferences.getBoolean(
+            MainActivity.KEY_EXTRA_TEXT_ENABLED,
+            false
+        )
+        val outgoingBody = if (addExtraText && extraText.isNotBlank()) {
+            "$extraText\n$originalBody"
+        } else {
+            originalBody
+        }
+
+        val createdAt = System.currentTimeMillis()
+        val batchId = "${createdAt}_${fingerprint.take(16)}"
+
         try {
-            // Always use the subscription explicitly selected by the user.
-            // Never fall back to the device's default SIM.
+            // Use only the SIM selected in the app. Never fall back to the default SIM.
             val smsManager = SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
-            val parts = smsManager.divideMessage(messageBody)
+            val parts = smsManager.divideMessage(outgoingBody)
+
+            ForwardLog.startPending(
+                context,
+                batchId,
+                rawSender,
+                destination,
+                parts.size
+            )
 
             if (parts.size <= 1) {
+                val sentIntent = createSentPendingIntent(context, batchId, 0)
                 smsManager.sendTextMessage(
                     destination,
                     null,
-                    messageBody,
-                    null,
+                    outgoingBody,
+                    sentIntent,
                     null
                 )
             } else {
+                val sentIntents = ArrayList<PendingIntent>()
+                for (index in parts.indices) {
+                    sentIntents.add(createSentPendingIntent(context, batchId, index))
+                }
                 smsManager.sendMultipartTextMessage(
                     destination,
                     null,
                     parts,
-                    null,
+                    sentIntents,
                     null
                 )
             }
@@ -105,27 +129,37 @@ class SmsReceiver : BroadcastReceiver() {
                 .apply()
 
         } catch (exception: Exception) {
-
-            // Allow retry if sending failed
-            synchronized(lock) {
-                val stored = preferences.getString(KEY_FORWARDED, "")
-                    .orEmpty()
-                    .split(",")
-                    .filter { it.isNotBlank() }
-                    .toMutableList()
-
-                stored.remove(fingerprint)
-
-                preferences.edit()
-                    .putString(KEY_FORWARDED, stored.joinToString(","))
-                    .commit()
-            }
-
+            ForwardLog.cancelPending(context, batchId)
+            unregisterMessage(preferences, fingerprint)
+            ForwardLog.recordImmediateFailure(
+                context,
+                createdAt,
+                rawSender,
+                destination
+            )
             saveError(
                 preferences,
                 exception.message ?: exception.javaClass.simpleName
             )
         }
+    }
+
+    private fun createSentPendingIntent(
+        context: Context,
+        batchId: String,
+        partIndex: Int
+    ): PendingIntent {
+        val callbackIntent = Intent(context, SmsSentReceiver::class.java).apply {
+            action = SmsSentReceiver.ACTION_SMS_SENT
+            putExtra(SmsSentReceiver.EXTRA_BATCH_ID, batchId)
+        }
+        val requestCode = 31 * batchId.hashCode() + partIndex
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            callbackIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun saveError(
@@ -151,12 +185,26 @@ class SmsReceiver : BroadcastReceiver() {
             if (fingerprint in stored) return false
 
             stored.add(fingerprint)
-
-            // Keep only the latest 200 message fingerprints
             val updated = stored.takeLast(200)
 
             return preferences.edit()
                 .putString(KEY_FORWARDED, updated.joinToString(","))
+                .commit()
+        }
+    }
+
+    private fun unregisterMessage(
+        preferences: android.content.SharedPreferences,
+        fingerprint: String
+    ) {
+        synchronized(lock) {
+            val stored = preferences.getString(KEY_FORWARDED, "")
+                .orEmpty()
+                .split(",")
+                .filter { it.isNotBlank() && it != fingerprint }
+
+            preferences.edit()
+                .putString(KEY_FORWARDED, stored.joinToString(","))
                 .commit()
         }
     }
@@ -167,34 +215,11 @@ class SmsReceiver : BroadcastReceiver() {
         body: String
     ): String {
         val data = "$sender|$timestamp|$body"
-
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(data.toByteArray(Charsets.UTF_8))
-
-        return hash.joinToString("") {
-            "%02x".format(it)
-        }
+        return hash.joinToString("") { "%02x".format(it) }
     }
-    
-	private fun normalizeNumber(number: String): String {
-		val digits = number.filter(Char::isDigit)
 
-		return when {
-			digits.startsWith("0098") ->
-				digits.removePrefix("0098")
-
-			digits.startsWith("98") ->
-				digits.removePrefix("98")
-				
-			digits.startsWith("+98") ->
-				digits.removePrefix("+98")
-
-			digits.startsWith("0") ->
-				digits.removePrefix("0")
-
-			else -> digits
-		}
-	}
     companion object {
         private const val KEY_FORWARDED = "forwarded_sms_fingerprints"
         private val lock = Any()

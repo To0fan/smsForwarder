@@ -5,3 +5,8 @@ local.properties
 /build/
 **/build/
 *.iml
+
+# Never commit release signing keys or generated APKs
+*.jks
+*.keystore
+release/
