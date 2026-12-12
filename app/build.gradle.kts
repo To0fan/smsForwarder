@@ -11,8 +11,8 @@ android {
 		applicationId = "com.smsforwarder.toofan"
 		minSdk = 26
 		targetSdk = 33
-		versionCode = 7
-		versionName = "2.1.6"
+		versionCode = 8
+		versionName = "2.2.0"
 	}
 
     compileOptions {
