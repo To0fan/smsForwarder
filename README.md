@@ -17,8 +17,8 @@ Native Android SMS forwarding app written in Kotlin.
 ## Package and version
 
 - Application ID: `com.smsforwarder.toofan`
-- Version name: `2.0.0`
-- Version code: `3`
+- Version name: `2.1.0`
+- Version code: `5`
 
 ## Build
 

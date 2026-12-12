@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.telephony.SubscriptionInfo
@@ -56,36 +58,53 @@ class MainActivity : Activity() {
 
     private fun buildScreen() {
         val rtl = AppStrings.isPersian(this)
-
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.rgb(246, 248, 251))
+            setPadding(dp(18), dp(18), dp(18), dp(22))
+            setBackgroundColor(CANVAS)
             layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
 
-        val scrollView = ScrollView(this)
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
 
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(22), dp(20), dp(22))
+            background = gradient(
+                intArrayOf(PRIMARY_DARK, PRIMARY), dp(24), null
+            )
+            elevation = dp(3).toFloat()
+        }
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-
         val title = TextView(this).apply {
             text = t("app_title")
-            textSize = 25f
+            textSize = 24f
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(32, 45, 65))
-            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-
         val languageButton = Button(this).apply {
             text = if (rtl) "English" else "فارسی"
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = gradient(intArrayOf(0x33FFFFFF, 0x22FFFFFF), dp(18), 0x66FFFFFF.toInt())
+            setPadding(dp(14), dp(3), dp(14), dp(3))
+            minHeight = dp(40)
+            stateListAnimator = null
             setOnClickListener {
                 val next = if (rtl) "en" else "fa"
                 preferences.edit().putString(KEY_LANGUAGE, next).apply()
@@ -94,126 +113,184 @@ class MainActivity : Activity() {
         }
         topRow.addView(title)
         topRow.addView(languageButton)
-
+        hero.addView(topRow)
         val description = TextView(this).apply {
             text = t("description")
-            textSize = 14f
+            textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(Color.DKGRAY)
+            setTextColor(0xFFE5EEFF.toInt())
+            setPadding(dp(8), dp(10), dp(8), 0)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
+        hero.addView(description)
+        content.addView(hero, marginParams(bottom = 18))
 
+        val detailsCard = createCard()
+        addSectionHeading(detailsCard, if (rtl) "تنظیمات پیامک" else "MESSAGE SETTINGS")
         senderInput = createSenderInput(t("sender_hint"))
         destinationInput = createPhoneInput(t("destination_hint"))
         extraTextInput = EditText(this).apply {
             hint = t("extra_hint")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            textSize = 16f
+            textSize = 15f
             minLines = 2
             maxLines = 4
             gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            setTextColor(TEXT_PRIMARY)
+            setHintTextColor(TEXT_MUTED)
+            background = inputBackground()
         }
-
-        simSpinner = Spinner(this)
-
+        addField(detailsCard, t("sender_label"), senderInput)
+        addField(detailsCard, t("destination_label"), destinationInput)
+        addField(detailsCard, t("extra_label"), extraTextInput, bottom = 8)
         extraTextSwitch = Switch(this).apply {
             text = t("extra_switch")
-            textSize = 15f
+            textSize = 14f
+            setTextColor(TEXT_PRIMARY)
+            buttonTintList = ColorStateList.valueOf(PRIMARY)
+            thumbTintList = ColorStateList.valueOf(PRIMARY)
+            trackTintList = ColorStateList.valueOf(0x667A91B8)
+            setPadding(0, dp(4), 0, dp(4))
         }
+        detailsCard.addView(extraTextSwitch, marginParams(top = 2, bottom = 2))
+        content.addView(detailsCard, marginParams(bottom = 14))
 
+        val deliveryCard = createCard()
+        addSectionHeading(deliveryCard, if (rtl) "ارسال و وضعیت" else "DELIVERY & STATUS")
+        addLabel(deliveryCard, t("sim_label"))
+        simSpinner = Spinner(this).apply {
+            background = inputBackground()
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+        }
+        deliveryCard.addView(simSpinner, marginParams(top = 7, bottom = 12))
         forwardingSwitch = Switch(this).apply {
             text = t("forward_switch")
-            textSize = 16f
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(TEXT_PRIMARY)
+            thumbTintList = ColorStateList.valueOf(PRIMARY)
+            trackTintList = ColorStateList.valueOf(0x667A91B8)
+            setPadding(0, dp(5), 0, dp(5))
         }
-
-        val saveButton = Button(this).apply {
-            text = t("save")
-            setOnClickListener { saveSettings() }
-        }
-
-        val permissionButton = Button(this).apply {
-            text = t("permissions")
-            setOnClickListener { requestMissingPermissions() }
-        }
-
-        val logButton = Button(this).apply {
-            text = t("view_logs")
-            setOnClickListener { showLogs() }
-        }
-
+        deliveryCard.addView(forwardingSwitch, marginParams(top = 2, bottom = 10))
         statusView = TextView(this).apply {
             textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(18), dp(12), dp(18))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = gradient(intArrayOf(0xFFEAF1FF.toInt(), 0xFFF2F6FF.toInt()), dp(14), null)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
+        deliveryCard.addView(statusView, marginParams(top = 2))
+        content.addView(deliveryCard, marginParams(bottom = 14))
 
-        content.addView(topRow)
-        content.addView(description)
-        addSpace(content, 22)
-        addLabel(content, t("sender_label"))
-        content.addView(senderInput)
-        addSpace(content, 14)
-        addLabel(content, t("destination_label"))
-        content.addView(destinationInput)
-        addSpace(content, 14)
-        addLabel(content, t("extra_label"))
-        content.addView(extraTextInput)
-        content.addView(extraTextSwitch)
-        addSpace(content, 18)
-        addLabel(content, t("sim_label"))
-        content.addView(simSpinner)
-        addSpace(content, 16)
-        content.addView(forwardingSwitch)
-        addSpace(content, 12)
-        content.addView(saveButton)
-        content.addView(permissionButton)
-        content.addView(logButton)
-        addSpace(content, 8)
-        content.addView(statusView)
+        val actionsCard = createCard()
+        addSectionHeading(actionsCard, if (rtl) "ابزارها" else "TOOLS")
+        val saveButton = createActionButton(t("save"), PRIMARY) { saveSettings() }
+        val permissionButton = createActionButton(t("permissions"), SECONDARY) { requestMissingPermissions() }
+        val logButton = createActionButton(t("view_logs"), Color.WHITE, true) { showLogs() }
+        actionsCard.addView(saveButton, marginParams(top = 4, bottom = 10))
+        actionsCard.addView(permissionButton, marginParams(bottom = 10))
+        actionsCard.addView(logButton, marginParams(bottom = 2))
+        content.addView(actionsCard, marginParams(bottom = 10))
 
         scrollView.addView(content)
-        page.addView(
-            scrollView,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
+        page.addView(scrollView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         setContentView(page)
     }
+
+    private fun createCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = if (AppStrings.isPersian(this@MainActivity)) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        setPadding(dp(18), dp(17), dp(18), dp(17))
+        background = gradient(intArrayOf(Color.WHITE, 0xFFFCFDFF.toInt()), dp(20), 0xFFE7ECF4.toInt())
+        elevation = dp(2).toFloat()
+    }
+
+    private fun addSectionHeading(parent: LinearLayout, text: String) {
+        parent.addView(TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            letterSpacing = 0.08f
+            setTextColor(PRIMARY)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setPadding(0, 0, 0, dp(14))
+        })
+    }
+
+    private fun addField(parent: LinearLayout, label: String, field: View, bottom: Int = 13) {
+        addLabel(parent, label)
+        parent.addView(field, marginParams(top = 6, bottom = bottom))
+    }
+
+    private fun createActionButton(label: String, color: Int, outlined: Boolean = false, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 14f
+            isAllCaps = false
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(if (outlined) PRIMARY_DARK else Color.WHITE)
+            background = if (outlined) {
+                gradient(intArrayOf(Color.WHITE, Color.WHITE), dp(14), 0xFFCBD8EB.toInt())
+            } else {
+                gradient(intArrayOf(color, if (color == PRIMARY) PRIMARY_DARK else 0xFF536985.toInt()), dp(14), null)
+            }
+            minHeight = dp(50)
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            elevation = if (outlined) 0f else dp(2).toFloat()
+            stateListAnimator = null
+            setOnClickListener { action() }
+        }
 
     private fun createSenderInput(hintText: String): EditText =
         EditText(this).apply {
             hint = hintText
-            // Supports both numeric phone numbers and alphanumeric sender IDs such as BANK.
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            textSize = 16f
+            textSize = 15f
             setSingleLine(true)
             textDirection = View.TEXT_DIRECTION_LTR
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextColor(TEXT_PRIMARY)
+            setHintTextColor(TEXT_MUTED)
+            background = inputBackground()
         }
 
     private fun createPhoneInput(hintText: String): EditText =
         EditText(this).apply {
             hint = hintText
             inputType = InputType.TYPE_CLASS_PHONE
-            textSize = 16f
+            textSize = 15f
             setSingleLine(true)
             textDirection = View.TEXT_DIRECTION_LTR
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextColor(TEXT_PRIMARY)
+            setHintTextColor(TEXT_MUTED)
+            background = inputBackground()
+        }
+
+    private fun inputBackground(): GradientDrawable =
+        gradient(intArrayOf(0xFFF8FAFD.toInt(), 0xFFF8FAFD.toInt()), dp(12), 0xFFDCE4F0.toInt())
+
+    private fun gradient(colors: IntArray, radius: Int, stroke: Int?): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
+            cornerRadius = radius.toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
+
+    private fun marginParams(top: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (top != 0 || bottom != 0) setMargins(0, dp(top), 0, dp(bottom))
         }
 
     private fun addLabel(parent: LinearLayout, label: String) {
         parent.addView(TextView(this).apply {
             text = label
-            textSize = 15f
-            setTextColor(Color.rgb(55, 65, 80))
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 13f
+            setTextColor(TEXT_SECONDARY)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
-    }
-
-    private fun addSpace(parent: LinearLayout, heightDp: Int) {
-        parent.addView(View(this), LinearLayout.LayoutParams(1, dp(heightDp)))
     }
 
     private fun refreshSimOptions() {
@@ -406,7 +483,7 @@ class MainActivity : Activity() {
             else -> t("disabled")
         }
         statusView.setTextColor(
-            if (enabled) Color.rgb(20, 125, 75) else Color.GRAY
+            if (enabled) SUCCESS else TEXT_MUTED
         )
     }
 
@@ -445,6 +522,14 @@ class MainActivity : Activity() {
     private data class SimOption(val subscriptionId: Int, val label: String)
 
     companion object {
+        private val CANVAS = 0xFFF3F6FB.toInt()
+        private val PRIMARY = 0xFF246BCE.toInt()
+        private val PRIMARY_DARK = 0xFF174A91.toInt()
+        private val SECONDARY = 0xFF536985.toInt()
+        private val TEXT_PRIMARY = 0xFF1D2939.toInt()
+        private val TEXT_SECONDARY = 0xFF46566D.toInt()
+        private val TEXT_MUTED = 0xFF7C899B.toInt()
+        private val SUCCESS = 0xFF16845B.toInt()
         const val PREFERENCES_NAME = "forward_settings"
         const val KEY_SENDER = "source"
         const val KEY_DESTINATION = "destination"
