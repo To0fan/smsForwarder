@@ -21,6 +21,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
@@ -33,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var destinationInput: EditText
     private lateinit var extraTextInput: EditText
     private lateinit var simSpinner: Spinner
+    private lateinit var extraPositionSpinner: Spinner
     private lateinit var forwardingSwitch: Switch
     private lateinit var extraTextSwitch: Switch
     private lateinit var statusView: TextView
@@ -96,23 +98,21 @@ class MainActivity : Activity() {
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val languageButton = Button(this).apply {
-            text = if (rtl) "English" else "فارسی"
-            textSize = 12f
+        val menuButton = Button(this).apply {
+            text = "☰"
+            textSize = 23f
             isAllCaps = false
             setTextColor(Color.WHITE)
             background = gradient(intArrayOf(0x33FFFFFF, 0x22FFFFFF), dp(18), 0x66FFFFFF.toInt())
-            setPadding(dp(14), dp(3), dp(14), dp(3))
-            minHeight = dp(40)
+            setPadding(dp(15), dp(2), dp(15), dp(2))
+            minWidth = dp(48)
+            minHeight = dp(44)
             stateListAnimator = null
-            setOnClickListener {
-                val next = if (rtl) "en" else "fa"
-                preferences.edit().putString(KEY_LANGUAGE, next).apply()
-                recreate()
-            }
+            contentDescription = t("menu")
+            setOnClickListener { showMainMenu(this) }
         }
         topRow.addView(title)
-        topRow.addView(languageButton)
+        topRow.addView(menuButton)
         hero.addView(topRow)
         val description = TextView(this).apply {
             text = t("description")
@@ -153,7 +153,18 @@ class MainActivity : Activity() {
             trackTintList = ColorStateList.valueOf(0x667A91B8)
             setPadding(0, dp(4), 0, dp(4))
         }
-        detailsCard.addView(extraTextSwitch, marginParams(top = 2, bottom = 2))
+        detailsCard.addView(extraTextSwitch, marginParams(top = 2, bottom = 8))
+        addLabel(detailsCard, t("extra_position_label"))
+        extraPositionSpinner = Spinner(this).apply {
+            background = inputBackground()
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_item,
+                listOf(t("extra_position_start"), t("extra_position_end"))
+            ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        }
+        detailsCard.addView(extraPositionSpinner, marginParams(top = 6, bottom = 2))
         content.addView(detailsCard, marginParams(bottom = 14))
 
         val deliveryCard = createCard()
@@ -184,21 +195,48 @@ class MainActivity : Activity() {
         deliveryCard.addView(statusView, marginParams(top = 2))
         content.addView(deliveryCard, marginParams(bottom = 14))
 
-        val actionsCard = createCard()
-        addSectionHeading(actionsCard, if (rtl) "ابزارها" else "TOOLS")
         val saveButton = createActionButton(t("save"), PRIMARY) { saveSettings() }
-        val permissionButton = createActionButton(t("permissions"), SECONDARY) { requestMissingPermissions() }
-        val logButton = createActionButton(t("view_logs"), Color.WHITE, true) { showLogs() }
-        actionsCard.addView(saveButton, marginParams(top = 4, bottom = 10))
-        actionsCard.addView(permissionButton, marginParams(bottom = 10))
-        actionsCard.addView(logButton, marginParams(bottom = 2))
-        content.addView(actionsCard, marginParams(bottom = 10))
+        content.addView(saveButton, marginParams(top = 4, bottom = 10))
 
         scrollView.addView(content)
         page.addView(scrollView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         setContentView(page)
+        if (rtl) applyPersianFont(page)
+    }
+
+    private fun showMainMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, t("change_language"))
+        popup.menu.add(0, 2, 1, t("permissions"))
+        popup.menu.add(0, 3, 2, t("view_logs"))
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> {
+                    val next = if (AppStrings.isPersian(this)) "en" else "fa"
+                    preferences.edit().putString(KEY_LANGUAGE, next).apply()
+                    recreate()
+                    true
+                }
+                2 -> { requestMissingPermissions(); true }
+                3 -> { showLogs(); true }
+                else -> false
+            }
+        }
+        popup.show()
+    }
+
+    private fun applyPersianFont(view: View) {
+        val font = try {
+            Typeface.createFromAsset(assets, "fonts/Vazirmatn-Regular.ttf")
+        } catch (_: Exception) {
+            null
+        } ?: return
+        when (view) {
+            is TextView -> view.typeface = font
+            is ViewGroup -> for (index in 0 until view.childCount) applyPersianFont(view.getChildAt(index))
+        }
     }
 
     private fun createCard(): LinearLayout = LinearLayout(this).apply {
@@ -356,6 +394,7 @@ class MainActivity : Activity() {
         destinationInput.setText(preferences.getString(KEY_DESTINATION, ""))
         extraTextInput.setText(preferences.getString(KEY_EXTRA_TEXT, ""))
         extraTextSwitch.isChecked = preferences.getBoolean(KEY_EXTRA_TEXT_ENABLED, false)
+        extraPositionSpinner.setSelection(if (preferences.getBoolean(KEY_EXTRA_TEXT_AT_END, false)) 1 else 0)
         forwardingSwitch.isChecked = preferences.getBoolean(KEY_ENABLED, false)
         updateStatus()
     }
@@ -406,6 +445,7 @@ class MainActivity : Activity() {
             .putString(KEY_DESTINATION, destination)
             .putString(KEY_EXTRA_TEXT, extraText)
             .putBoolean(KEY_EXTRA_TEXT_ENABLED, extraTextSwitch.isChecked)
+            .putBoolean(KEY_EXTRA_TEXT_AT_END, extraPositionSpinner.selectedItemPosition == 1)
             .putInt(KEY_SIM_SUBSCRIPTION_ID, selectedSim.subscriptionId)
             .putBoolean(KEY_ENABLED, forwardingSwitch.isChecked)
             .remove(KEY_LAST_ERROR)
@@ -538,6 +578,7 @@ class MainActivity : Activity() {
         const val KEY_SIM_SUBSCRIPTION_ID = "sim_subscription_id"
         const val KEY_EXTRA_TEXT = "extra_text"
         const val KEY_EXTRA_TEXT_ENABLED = "extra_text_enabled"
+        const val KEY_EXTRA_TEXT_AT_END = "extra_text_at_end"
         const val KEY_LANGUAGE = "language"
         const val INVALID_SUBSCRIPTION_ID = -1
         const val REQUEST_SMS_PERMISSIONS = 100

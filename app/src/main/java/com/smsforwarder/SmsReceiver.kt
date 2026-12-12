@@ -80,7 +80,11 @@ class SmsReceiver : BroadcastReceiver() {
             false
         )
         val outgoingBody = if (addExtraText && extraText.isNotBlank()) {
-            "$extraText\n$originalBody"
+            if (preferences.getBoolean(MainActivity.KEY_EXTRA_TEXT_AT_END, false)) {
+                "$originalBody\n$extraText"
+            } else {
+                "$extraText\n$originalBody"
+            }
         } else {
             originalBody
         }
@@ -102,25 +106,28 @@ class SmsReceiver : BroadcastReceiver() {
             )
 
             if (parts.size <= 1) {
-                val sentIntent = createSentPendingIntent(context, batchId, 0)
+                val sentIntent = createCallbackPendingIntent(context, batchId, 0, false)
+                val deliveryIntent = createCallbackPendingIntent(context, batchId, 0, true)
                 smsManager.sendTextMessage(
                     destination,
                     null,
                     outgoingBody,
                     sentIntent,
-                    null
+                    deliveryIntent
                 )
             } else {
                 val sentIntents = ArrayList<PendingIntent>()
+                val deliveryIntents = ArrayList<PendingIntent>()
                 for (index in parts.indices) {
-                    sentIntents.add(createSentPendingIntent(context, batchId, index))
+                    sentIntents.add(createCallbackPendingIntent(context, batchId, index, false))
+                    deliveryIntents.add(createCallbackPendingIntent(context, batchId, index, true))
                 }
                 smsManager.sendMultipartTextMessage(
                     destination,
                     null,
                     parts,
                     sentIntents,
-                    null
+                    deliveryIntents
                 )
             }
 
@@ -144,16 +151,18 @@ class SmsReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun createSentPendingIntent(
+    private fun createCallbackPendingIntent(
         context: Context,
         batchId: String,
-        partIndex: Int
+        partIndex: Int,
+        delivery: Boolean
     ): PendingIntent {
         val callbackIntent = Intent(context, SmsSentReceiver::class.java).apply {
-            action = SmsSentReceiver.ACTION_SMS_SENT
+            action = if (delivery) SmsSentReceiver.ACTION_SMS_DELIVERED else SmsSentReceiver.ACTION_SMS_SENT
             putExtra(SmsSentReceiver.EXTRA_BATCH_ID, batchId)
+            putExtra(SmsSentReceiver.EXTRA_PART_INDEX, partIndex)
         }
-        val requestCode = 31 * batchId.hashCode() + partIndex
+        val requestCode = 31 * batchId.hashCode() + partIndex + if (delivery) 1000000 else 0
         return PendingIntent.getBroadcast(
             context,
             requestCode,

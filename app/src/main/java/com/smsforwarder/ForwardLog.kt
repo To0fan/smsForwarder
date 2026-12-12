@@ -36,6 +36,9 @@ object ForwardLog {
             put("total", totalParts)
             put("completed", 0)
             put("failed", 0)
+            put("delivered", 0)
+            put("deliveryFailed", 0)
+            put("sentLogged", false)
             put("created", System.currentTimeMillis())
         }
         prefs(context).edit().putString(PENDING_PREFIX + batchId, item.toString()).commit()
@@ -46,9 +49,7 @@ object ForwardLog {
             val p = prefs(context)
             val key = PENDING_PREFIX + batchId
             val raw = p.getString(key, null) ?: return
-            val item = try {
-                JSONObject(raw)
-            } catch (_: Exception) {
+            val item = try { JSONObject(raw) } catch (_: Exception) {
                 p.edit().remove(key).apply()
                 return
             }
@@ -58,20 +59,61 @@ object ForwardLog {
             item.put("completed", completed)
             item.put("failed", failed)
 
-            if (completed < item.optInt("total")) {
+            if (completed >= item.optInt("total") && !item.optBoolean("sentLogged")) {
+                val sentOk = failed == 0
+                val timestamp = item.optLong("created", System.currentTimeMillis())
+                val sender = item.optString("sender")
+                val destination = item.optString("destination")
+                appendEntry(context, timestamp, batchId, sender, destination, sentOk, "pending")
+                item.put("sentLogged", true)
+                showNotification(context, timestamp, sender, destination, sentOk)
+            }
+            if (item.optBoolean("sentLogged") && item.optInt("deliveryCompleted") >= item.optInt("total") && item.optInt("deliveryCompleted") > 0) {
+                val deliveryStatus = if (item.optInt("deliveryFailed") == 0 && item.optInt("delivered") == item.optInt("total")) "delivered" else "failed"
+                updateDeliveryStatus(context, batchId, deliveryStatus)
+                p.edit().remove(key).commit()
+            } else {
                 p.edit().putString(key, item.toString()).commit()
+            }
+        }
+    }
+
+    fun completeDeliveryPart(context: Context, batchId: String, delivered: Boolean) {
+        synchronized(lock) {
+            val p = prefs(context)
+            val key = PENDING_PREFIX + batchId
+            val raw = p.getString(key, null) ?: return
+            val item = try { JSONObject(raw) } catch (_: Exception) {
+                p.edit().remove(key).apply()
                 return
             }
+            val count = item.optInt("deliveryCompleted") + 1
+            val deliveredCount = item.optInt("delivered") + if (delivered) 1 else 0
+            val failedCount = item.optInt("deliveryFailed") + if (delivered) 0 else 1
+            item.put("deliveryCompleted", count)
+            item.put("delivered", deliveredCount)
+            item.put("deliveryFailed", failedCount)
 
-            val success = failed == 0
-            val timestamp = item.optLong("created", System.currentTimeMillis())
-            val sender = item.optString("sender")
-            val destination = item.optString("destination")
-
-            appendEntry(context, timestamp, sender, destination, success)
-            p.edit().remove(key).commit()
-            showNotification(context, timestamp, sender, destination, success)
+            if (count >= item.optInt("total") && item.optBoolean("sentLogged")) {
+                val status = if (failedCount == 0 && deliveredCount == item.optInt("total")) "delivered" else "failed"
+                updateDeliveryStatus(context, batchId, status)
+                p.edit().remove(key).commit()
+            } else {
+                p.edit().putString(key, item.toString()).commit()
+            }
         }
+    }
+
+    private fun updateDeliveryStatus(context: Context, batchId: String, status: String) {
+        val p = prefs(context)
+        val old = try { JSONArray(p.getString(LOG_KEY, "[]")) } catch (_: Exception) { JSONArray() }
+        val updated = JSONArray()
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("batchId") == batchId) item.put("deliveryStatus", status)
+            updated.put(item)
+        }
+        p.edit().putString(LOG_KEY, updated.toString()).commit()
     }
 
     fun cancelPending(context: Context, batchId: String) {
@@ -85,7 +127,7 @@ object ForwardLog {
         destination: String
     ) {
         synchronized(lock) {
-            appendEntry(context, timestamp, sender, destination, false)
+            appendEntry(context, timestamp, "", sender, destination, false, "failed")
             showNotification(context, timestamp, sender, destination, false)
         }
     }
@@ -93,9 +135,11 @@ object ForwardLog {
     private fun appendEntry(
         context: Context,
         timestamp: Long,
+        batchId: String,
         sender: String,
         destination: String,
-        successful: Boolean
+        successful: Boolean,
+        deliveryStatus: String
     ) {
         val p = prefs(context)
         val old = try {
@@ -110,9 +154,11 @@ object ForwardLog {
 
         updated.put(JSONObject().apply {
             put("timestamp", timestamp)
+            put("batchId", batchId)
             put("sender", sender)
             put("destination", destination)
             put("success", successful)
+            put("deliveryStatus", deliveryStatus)
         })
         p.edit().putString(LOG_KEY, updated.toString()).commit()
     }
@@ -138,11 +184,16 @@ object ForwardLog {
                 context,
                 if (item.optBoolean("success")) "log_success" else "log_failed"
             )
+            val deliveryKey = when (item.optString("deliveryStatus", "pending")) {
+                "delivered" -> "log_delivered"
+                "failed" -> "log_not_delivered"
+                else -> "log_delivery_unknown"
+            }
             entries.add(
                 "${AppStrings.get(context, "log_time")}: $date\n" +
                     "${AppStrings.get(context, "log_sender")}: $sender\n" +
                     "${AppStrings.get(context, "log_destination")}: $destination\n" +
-                    status
+                    "$status\n${AppStrings.get(context, deliveryKey)}"
             )
         }
         return entries
