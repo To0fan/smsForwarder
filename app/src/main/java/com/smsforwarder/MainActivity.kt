@@ -21,7 +21,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.PopupMenu
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
@@ -38,7 +38,10 @@ class MainActivity : Activity() {
     private lateinit var forwardingSwitch: Switch
     private lateinit var extraTextSwitch: Switch
     private lateinit var statusView: TextView
+    private lateinit var selectedRuleView: TextView
+    private lateinit var mainScrollView: ScrollView
 
+    private var selectedRuleId: String? = null
     private var simOptions: List<SimOption> = emptyList()
 
     private val preferences by lazy {
@@ -55,7 +58,15 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::simSpinner.isInitialized) refreshSimOptions()
+        if (::simSpinner.isInitialized) {
+            refreshSimOptions()
+            selectedRuleId?.let { id ->
+                ForwardRuleStore.get(this).firstOrNull { it.id == id }?.let { rule ->
+                    val index = simOptions.indexOfFirst { it.subscriptionId == rule.subscriptionId }
+                    if (index >= 0) simSpinner.setSelection(index)
+                }
+            }
+        }
     }
 
     private fun buildScreen() {
@@ -67,7 +78,7 @@ class MainActivity : Activity() {
             layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
 
-        val scrollView = ScrollView(this).apply {
+        mainScrollView = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -128,7 +139,16 @@ class MainActivity : Activity() {
         val rulesButton = createActionButton(t("manage_rules"), PRIMARY) {
             showRulesManager()
         }
-        content.addView(rulesButton, marginParams(bottom = 18))
+        content.addView(rulesButton, marginParams(bottom = 8))
+        selectedRuleView = TextView(this).apply {
+            text = t("new_rule")
+            textSize = 16f
+            setTextColor(TEXT_SECONDARY)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = gradient(intArrayOf(0xFFEAF1FF.toInt(), 0xFFF2F6FF.toInt()), dp(12), null)
+        }
+        content.addView(selectedRuleView, marginParams(bottom = 14))
 
         val detailsCard = createCard()
         addSectionHeading(detailsCard, if (rtl) "تنظیمات پیامک" else "MESSAGE SETTINGS")
@@ -163,11 +183,7 @@ class MainActivity : Activity() {
         extraPositionSpinner = Spinner(this).apply {
             background = inputBackground()
             setPadding(dp(10), dp(3), dp(10), dp(3))
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_item,
-                listOf(t("extra_position_start"), t("extra_position_end"))
-            ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            adapter = createSpinnerAdapter(listOf(t("extra_position_start"), t("extra_position_end")))
         }
         detailsCard.addView(extraPositionSpinner, marginParams(top = 6, bottom = 2))
         content.addView(detailsCard, marginParams(bottom = 14))
@@ -200,11 +216,11 @@ class MainActivity : Activity() {
         deliveryCard.addView(statusView, marginParams(top = 2))
         content.addView(deliveryCard, marginParams(bottom = 14))
 
-        val saveButton = createActionButton(t("save"), PRIMARY) { saveSettings() }
+        val saveButton = createActionButton(t("save_rule"), PRIMARY) { saveSettings() }
         content.addView(saveButton, marginParams(top = 4, bottom = 10))
 
-        scrollView.addView(content)
-        page.addView(scrollView, LinearLayout.LayoutParams(
+        mainScrollView.addView(content)
+        page.addView(mainScrollView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         setContentView(page)
@@ -213,170 +229,138 @@ class MainActivity : Activity() {
 
     private fun showRulesManager() {
         val rules = ForwardRuleStore.get(this)
-        val labels = if (rules.isEmpty()) arrayOf(t("no_rules")) else rules.mapIndexed { index, rule ->
+        val rows = if (rules.isEmpty()) listOf(t("no_rules")) else rules.mapIndexed { index, rule ->
             val state = if (rule.enabled) t("rule_on") else t("rule_off")
             "${index + 1}. ${rule.sender}  →  ${rule.destination}\n$state"
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("${t("rules_title")} (${rules.size}/${ForwardRuleStore.LIMIT})")
-            .setItems(labels) { _, which ->
-                if (rules.isNotEmpty()) showRuleActions(rules[which])
-            }
-            .setPositiveButton(t("add_rule")) { _, _ -> showRuleEditor(null) }
-            .setNegativeButton(t("close"), null)
-            .show()
-    }
-
-    private fun showRuleActions(rule: ForwardRule) {
-        val options = arrayOf(t("edit_rule"), t("delete_rule"))
-        AlertDialog.Builder(this)
-            .setTitle(rule.sender)
-            .setItems(options) { _, which ->
-                if (which == 0) showRuleEditor(rule) else {
-                    AlertDialog.Builder(this)
-                        .setMessage(t("confirm_delete_rule"))
-                        .setNegativeButton(t("close"), null)
-                        .setPositiveButton(t("delete_rule")) { _, _ ->
-                            val updated = ForwardRuleStore.get(this).filterNot { it.id == rule.id }
-                            ForwardRuleStore.save(this, updated)
-                            showRulesManager()
-                        }.show()
+        }
+        val list = ListView(this).apply {
+            adapter = createTextListAdapter(rows)
+            dividerHeight = dp(1)
+            setOnItemClickListener { _, _, which, _ ->
+                if (rules.isNotEmpty()) {
+                    loadRuleToMain(rules[which])
+                    managerDialog?.dismiss()
                 }
-            }.show()
-    }
-
-    private fun showRuleEditor(existing: ForwardRule?) {
-        val currentRules = ForwardRuleStore.get(this)
-        if (existing == null && currentRules.size >= ForwardRuleStore.LIMIT) {
-            Toast.makeText(this, t("rule_limit"), Toast.LENGTH_LONG).show()
-            return
+            }
+            setOnItemLongClickListener { _, _, which, _ ->
+                if (rules.isNotEmpty()) confirmDeleteRule(rules[which])
+                true
+            }
         }
-        refreshSimOptions()
-        if (simOptions.isEmpty()) {
-            Toast.makeText(this, t("no_sim_insert"), Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val form = LinearLayout(this).apply {
+        val managerContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(8))
-            layoutDirection = if (AppStrings.isPersian(this@MainActivity)) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            addView(TextView(this@MainActivity).apply {
+                text = t("rules_hint")
+                textSize = 16f
+                setTextColor(TEXT_SECONDARY)
+                setPadding(dp(18), dp(12), dp(18), dp(8))
+            })
+            addView(list, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360)
+            ))
         }
-        fun field(hint: String, value: String = "", phone: Boolean = false): EditText = EditText(this).apply {
-            this.hint = hint
-            setText(value)
-            textSize = 15f
-            inputType = if (phone) InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            setSingleLine(true)
-            textDirection = View.TEXT_DIRECTION_LTR
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = inputBackground()
-        }
-        val sender = field(t("sender_hint"), existing?.sender.orEmpty())
-        val destination = field(t("destination_hint"), existing?.destination.orEmpty(), true)
-        val extra = field(t("extra_hint"), existing?.extraText.orEmpty())
-        val sim = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, simOptions.map { it.label }).also {
-                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            }
-            val selected = simOptions.indexOfFirst { it.subscriptionId == existing?.subscriptionId }
-            setSelection(if (selected >= 0) selected else 0)
-        }
-        val enabled = Switch(this).apply { text = t("forward_switch"); isChecked = existing?.enabled ?: true; thumbTintList = switchThumbColors(); trackTintList = switchTrackColors() }
-        val addExtra = Switch(this).apply { text = t("extra_switch"); isChecked = existing?.addTextEnabled ?: false; thumbTintList = switchThumbColors(); trackTintList = switchTrackColors() }
-        val position = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, listOf(t("extra_position_start"), t("extra_position_end"))).also {
-                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            }
-            setSelection(if (existing?.extraTextAtEnd == true) 1 else 0)
-        }
-        fun addInput(label: String, input: View) {
-            form.addView(TextView(this).apply { text = label; textSize = 13f; setTextColor(TEXT_SECONDARY) }, marginParams(top = 8, bottom = 3))
-            form.addView(input, marginParams(bottom = 5))
-        }
-        addInput(t("sender_label"), sender)
-        addInput(t("destination_label"), destination)
-        addInput(t("sim_label"), sim)
-        form.addView(enabled, marginParams(top = 8, bottom = 4))
-        addInput(t("extra_label"), extra)
-        form.addView(addExtra, marginParams(top = 4, bottom = 4))
-        addInput(t("extra_position_label"), position)
-
-        val scroll = ScrollView(this).apply { addView(form) }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(if (existing == null) t("add_rule") else t("edit_rule"))
-            .setView(scroll)
-            .setNegativeButton(t("close"), null)
-            .setPositiveButton(t("save"), null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val from = sender.text.toString().trim()
-                val to = destination.text.toString().trim()
-                if (from.isBlank()) { sender.error = t("sender_required"); return@setOnClickListener }
-                if (to.isBlank()) { destination.error = t("destination_required"); return@setOnClickListener }
-                if (SmsAddress.normalize(from) == SmsAddress.normalize(to)) { destination.error = t("numbers_different"); return@setOnClickListener }
-                val latest = ForwardRuleStore.get(this)
-                if (ForwardRuleStore.hasDuplicateSender(latest, from, existing?.id)) {
-                    sender.error = t("duplicate_sender")
-                    return@setOnClickListener
-                }
-                val selected = simOptions.getOrNull(sim.selectedItemPosition) ?: run {
-                    Toast.makeText(this, t("select_sim"), Toast.LENGTH_SHORT).show(); return@setOnClickListener
-                }
-                val updated = latest.filterNot { it.id == existing?.id }.toMutableList()
-                updated.add(ForwardRule(
-                    id = existing?.id ?: java.util.UUID.randomUUID().toString(),
-                    sender = from,
-                    destination = to,
-                    enabled = enabled.isChecked,
-                    subscriptionId = selected.subscriptionId,
-                    addTextEnabled = addExtra.isChecked,
-                    extraText = extra.text.toString(),
-                    extraTextAtEnd = position.selectedItemPosition == 1
-                ))
-                if (updated.size > ForwardRuleStore.LIMIT) {
-                    Toast.makeText(this, t("rule_limit"), Toast.LENGTH_LONG).show(); return@setOnClickListener
-                }
-                ForwardRuleStore.save(this, updated)
+        managerDialog = AlertDialog.Builder(this)
+            .setTitle("${t("rules_title")} (${rules.size}/${ForwardRuleStore.LIMIT})")
+            .setView(managerContent)
+            .setPositiveButton(t("add_rule")) { dialog, _ ->
                 dialog.dismiss()
+                prepareNewRule()
+            }
+            .setNegativeButton(t("close"), null)
+            .create()
+        managerDialog?.show()
+        if (AppStrings.isPersian(this)) applyPersianFont(managerDialog!!.window?.decorView)
+    }
+
+    private var managerDialog: AlertDialog? = null
+
+    private fun confirmDeleteRule(rule: ForwardRule) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(t("delete_rule"))
+            .setMessage(t("confirm_delete_rule"))
+            .setNegativeButton(t("close"), null)
+            .setPositiveButton(t("delete_rule")) { _, _ ->
+                val updated = ForwardRuleStore.get(this).filterNot { it.id == rule.id }
+                ForwardRuleStore.save(this, updated)
+                if (selectedRuleId == rule.id) prepareNewRule()
+                managerDialog?.dismiss()
                 showRulesManager()
             }
-        }
+            .create()
         dialog.show()
+        if (AppStrings.isPersian(this)) applyPersianFont(dialog.window?.decorView)
+    }
+
+    private fun prepareNewRule() {
+        selectedRuleId = null
+        senderInput.setText("")
+        destinationInput.setText("")
+        extraTextInput.setText("")
+        forwardingSwitch.isChecked = true
+        extraTextSwitch.isChecked = false
+        extraPositionSpinner.setSelection(0)
+        refreshSimOptions()
+        selectedRuleView.text = t("new_rule")
+        updateStatus()
+        mainScrollView.post { mainScrollView.smoothScrollTo(0, 0) }
+    }
+
+    private fun loadRuleToMain(rule: ForwardRule) {
+        selectedRuleId = rule.id
+        senderInput.setText(rule.sender)
+        destinationInput.setText(rule.destination)
+        extraTextInput.setText(rule.extraText)
+        forwardingSwitch.isChecked = rule.enabled
+        extraTextSwitch.isChecked = rule.addTextEnabled
+        extraPositionSpinner.setSelection(if (rule.extraTextAtEnd) 1 else 0)
+        refreshSimOptions()
+        val simIndex = simOptions.indexOfFirst { it.subscriptionId == rule.subscriptionId }
+        if (simIndex >= 0) simSpinner.setSelection(simIndex)
+        val number = ForwardRuleStore.get(this).indexOfFirst { it.id == rule.id } + 1
+        selectedRuleView.text = "${t("selected_rule")} $number/20 · ${rule.sender}"
+        updateStatus()
+        mainScrollView.post { mainScrollView.smoothScrollTo(0, 0) }
     }
 
     private fun showMainMenu(anchor: View) {
-        val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, 1, 0, t("change_language"))
-        popup.menu.add(0, 2, 1, t("permissions"))
-        popup.menu.add(0, 3, 2, t("view_logs"))
-        popup.menu.add(0, 4, 3, t("manage_rules"))
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> {
-                    val next = if (AppStrings.isPersian(this)) "en" else "fa"
-                    preferences.edit().putString(KEY_LANGUAGE, next).apply()
-                    recreate()
-                    true
+        val options = arrayOf(
+            t("change_language"),
+            t("permissions"),
+            t("view_logs"),
+            t("manage_rules")
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(t("menu"))
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        val next = if (AppStrings.isPersian(this)) "en" else "fa"
+                        preferences.edit().putString(KEY_LANGUAGE, next).apply()
+                        recreate()
+                    }
+                    1 -> requestMissingPermissions()
+                    2 -> showLogs()
+                    3 -> showRulesManager()
                 }
-                2 -> { requestMissingPermissions(); true }
-                3 -> { showLogs(); true }
-                4 -> { showRulesManager(); true }
-                else -> false
             }
-        }
-        popup.show()
+            .setNegativeButton(t("close"), null)
+            .create()
+        dialog.show()
+        if (AppStrings.isPersian(this)) applyPersianFont(dialog.window?.decorView)
     }
 
-    private fun applyPersianFont(view: View) {
+    private fun applyPersianFont(view: View?) {
+        if (view == null) return
         val font = try {
             Typeface.createFromAsset(assets, "fonts/Vazirmatn-Regular.ttf")
         } catch (_: Exception) {
-            null
-        } ?: return
+            Typeface.DEFAULT
+        }
         when (view) {
-            is TextView -> view.typeface = font
+            is TextView -> {
+                view.typeface = font
+                view.textSize = 16f
+            }
             is ViewGroup -> for (index in 0 until view.childCount) applyPersianFont(view.getChildAt(index))
         }
     }
@@ -518,10 +502,38 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun setSimSpinnerItems(labels: List<String>, selectedSubscriptionId: Int) {
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+    private fun createTextListAdapter(items: List<String>): ArrayAdapter<String> =
+        object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                super.getView(position, convertView, parent).also { view ->
+                    if (AppStrings.isPersian(this@MainActivity) && view is TextView) {
+                        view.typeface = try { Typeface.createFromAsset(assets, "fonts/Vazirmatn-Regular.ttf") } catch (_: Exception) { Typeface.DEFAULT }
+                        view.textSize = 16f
+                    }
+                }
         }
+
+    private fun createSpinnerAdapter(items: List<String>): ArrayAdapter<String> =
+        object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                super.getView(position, convertView, parent).also { view ->
+                    if (AppStrings.isPersian(this@MainActivity) && view is TextView) {
+                        view.typeface = try { Typeface.createFromAsset(assets, "fonts/Vazirmatn-Regular.ttf") } catch (_: Exception) { Typeface.DEFAULT }
+                        view.textSize = 16f
+                    }
+                }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
+                super.getDropDownView(position, convertView, parent).also { view ->
+                    if (AppStrings.isPersian(this@MainActivity) && view is TextView) {
+                        view.typeface = try { Typeface.createFromAsset(assets, "fonts/Vazirmatn-Regular.ttf") } catch (_: Exception) { Typeface.DEFAULT }
+                        view.textSize = 16f
+                    }
+                }
+        }.also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
+    private fun setSimSpinnerItems(labels: List<String>, selectedSubscriptionId: Int) {
+        val adapter = createSpinnerAdapter(labels)
         simSpinner.adapter = adapter
 
         val selectedIndex = simOptions.indexOfFirst {
@@ -532,20 +544,22 @@ class MainActivity : Activity() {
     }
 
     private fun loadSettings() {
-        senderInput.setText(preferences.getString(KEY_SENDER, ""))
-        destinationInput.setText(preferences.getString(KEY_DESTINATION, ""))
-        extraTextInput.setText(preferences.getString(KEY_EXTRA_TEXT, ""))
-        extraTextSwitch.isChecked = preferences.getBoolean(KEY_EXTRA_TEXT_ENABLED, false)
-        extraPositionSpinner.setSelection(if (preferences.getBoolean(KEY_EXTRA_TEXT_AT_END, false)) 1 else 0)
-        forwardingSwitch.isChecked = preferences.getBoolean(KEY_ENABLED, false)
-        updateStatus()
+        val rules = ForwardRuleStore.get(this)
+        if (rules.isNotEmpty()) {
+            loadRuleToMain(rules.first())
+        } else {
+            senderInput.setText(preferences.getString(KEY_SENDER, ""))
+            destinationInput.setText(preferences.getString(KEY_DESTINATION, ""))
+            extraTextInput.setText(preferences.getString(KEY_EXTRA_TEXT, ""))
+            extraTextSwitch.isChecked = preferences.getBoolean(KEY_EXTRA_TEXT_ENABLED, false)
+            extraPositionSpinner.setSelection(if (preferences.getBoolean(KEY_EXTRA_TEXT_AT_END, false)) 1 else 0)
+            forwardingSwitch.isChecked = preferences.getBoolean(KEY_ENABLED, false)
+            selectedRuleView.text = t("new_rule")
+            updateStatus()
+        }
     }
 
     private fun saveSettings() {
-        if (preferences.contains(ForwardRuleStore.KEY_RULES)) {
-            Toast.makeText(this, t("use_rules_manager"), Toast.LENGTH_LONG).show()
-            return
-        }
         val sender = senderInput.text.toString().trim()
         val destination = destinationInput.text.toString().trim()
         val extraText = extraTextInput.text.toString()
@@ -564,28 +578,53 @@ class MainActivity : Activity() {
         }
 
         val phonePermissionGranted =
-            checkSelfPermission(Manifest.permission.READ_PHONE_STATE) ==
-                PackageManager.PERMISSION_GRANTED
-
-        if (!phonePermissionGranted ||
-            (forwardingSwitch.isChecked && !hasSmsPermissions())
-        ) {
+            checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        if (!phonePermissionGranted || (forwardingSwitch.isChecked && !hasSmsPermissions())) {
             requestMissingPermissions()
             return
         }
 
         if (simOptions.isEmpty()) refreshSimOptions()
-        if (simOptions.isEmpty()) {
-            updateStatus(t("no_sim_insert"))
-            return
-        }
-
         val selectedSim = simOptions.getOrNull(simSpinner.selectedItemPosition)
         if (selectedSim == null || selectedSim.subscriptionId < 0) {
             updateStatus(t("select_sim"))
             return
         }
 
+        val latest = ForwardRuleStore.get(this)
+        if (ForwardRuleStore.hasDuplicateSender(latest, sender, selectedRuleId)) {
+            senderInput.error = t("duplicate_sender")
+            return
+        }
+        if (selectedRuleId == null && latest.size >= ForwardRuleStore.LIMIT) {
+            Toast.makeText(this, t("rule_limit"), Toast.LENGTH_LONG).show()
+            return
+        }
+        if (selectedRuleId != null && latest.none { it.id == selectedRuleId }) {
+            selectedRuleId = null
+        }
+
+        val rule = ForwardRule(
+            id = selectedRuleId ?: java.util.UUID.randomUUID().toString(),
+            sender = sender,
+            destination = destination,
+            enabled = forwardingSwitch.isChecked,
+            subscriptionId = selectedSim.subscriptionId,
+            addTextEnabled = extraTextSwitch.isChecked,
+            extraText = extraText,
+            extraTextAtEnd = extraPositionSpinner.selectedItemPosition == 1
+        )
+        val updated = latest.toMutableList()
+        val existingIndex = updated.indexOfFirst { it.id == rule.id }
+        if (existingIndex >= 0) updated[existingIndex] = rule else updated.add(rule)
+        if (updated.size > ForwardRuleStore.LIMIT) {
+            Toast.makeText(this, t("rule_limit"), Toast.LENGTH_LONG).show()
+            return
+        }
+        ForwardRuleStore.save(this, updated)
+        selectedRuleId = rule.id
+
+        // Keep legacy preferences synchronized for compatibility with older app components.
         preferences.edit()
             .putString(KEY_SENDER, sender)
             .putString(KEY_DESTINATION, destination)
@@ -597,8 +636,8 @@ class MainActivity : Activity() {
             .remove(KEY_LAST_ERROR)
             .apply()
 
-        updateStatus()
-        Toast.makeText(this, t("settings_saved"), Toast.LENGTH_SHORT).show()
+        loadRuleToMain(rule)
+        Toast.makeText(this, t("rule_saved"), Toast.LENGTH_SHORT).show()
     }
 
     private fun hasSmsPermissions(): Boolean {
@@ -661,7 +700,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateStatus(overrideMessage: String? = null) {
-        val enabled = preferences.getBoolean(KEY_ENABLED, false)
+        val enabled = forwardingSwitch.isChecked
         val lastError = preferences.getString(KEY_LAST_ERROR, null)
         statusView.text = overrideMessage ?: when {
             enabled && lastError != null -> "${t("enabled_error")} $lastError"
@@ -697,7 +736,10 @@ class MainActivity : Activity() {
                 Toast.makeText(this, t("logs_cleared"), Toast.LENGTH_SHORT).show()
             }
             .setPositiveButton(t("close"), null)
-            .show()
+            .create().also { dialog ->
+                dialog.show()
+                if (AppStrings.isPersian(this)) applyPersianFont(dialog.window?.decorView)
+            }
     }
 
     private fun switchThumbColors(): ColorStateList = ColorStateList(

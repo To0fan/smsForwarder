@@ -24,3 +24,11 @@ Keep using the same JKS keystore for future updates so that Android accepts them
 ## Persian font
 
 The Persian interface uses Vazirmatn Regular. The font is distributed under the SIL Open Font License 1.1. The workflow downloads the font and license from the upstream project before building.
+
+
+## Version 2.2.1
+
+- Selecting a forwarding rule in Manage Rules loads its settings into the main screen.
+- Edit and save the selected rule directly on the main screen.
+- Add a new rule from the Manage Rules screen; long-press a rule to delete it.
+- Persian UI uses Vazirmatn at a consistent 16sp size. The GitHub Actions workflow downloads the official Vazirmatn Regular TTF and its OFL license before building.
