@@ -30,17 +30,6 @@ Native Android SMS forwarding app written in Kotlin.
 
 Open the project folder in Android Studio or use the GitHub Actions workflow.
 
-## GitHub Actions signing secrets
-
-The release workflow expects these repository Actions secrets:
-
-- `ANDROID_KEYSTORE_BASE64`
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
-
-Keep the keystore file and passwords backed up securely. Never commit the keystore or passwords to the repository. The workflow signs one APK and publishes it as `SMS Forwarder ToOfan 2.0.0.apk`.
-
 ## Permissions
 
 - `RECEIVE_SMS`: receive incoming SMS broadcasts.
